@@ -8,11 +8,11 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild
 } from '@angular/core';
 import {
   ImageAnnotator,
-  ShapeType,
   UserSelectAction,
   createImageAnnotator
 } from '@annotorious/annotorious';
@@ -37,6 +37,12 @@ interface HistoryState {
   canRedo: boolean;
 }
 
+interface RelabelRequest {
+  annotationId: string;
+  clientX: number;
+  clientY: number;
+}
+
 @Component({
   selector: 'app-annotorious-stage',
   standalone: true,
@@ -46,6 +52,7 @@ interface HistoryState {
 })
 export class AnnotoriousStageComponent {
   readonly image = input.required<DatasetImage>();
+  readonly zoom = input(1);
   readonly labels = input<LabelDefinition[]>([]);
   readonly selectedAnnotationId = input<string | null>(null);
   readonly tool = input<AnnotationTool>('rectangle');
@@ -54,27 +61,66 @@ export class AnnotoriousStageComponent {
   readonly annotationsChange = output<ImageAnnotation[]>();
   readonly selectionChange = output<string | null>();
   readonly pendingAnnotationChange = output<string | null>();
+  readonly relabelRequest = output<RelabelRequest>();
   readonly historyStateChange = output<HistoryState>();
 
   protected readonly imageError = signal(false);
+  private readonly viewportSize = signal({ width: 0, height: 0 });
 
   private readonly destroyRef = inject(DestroyRef);
+  private readonly shellElement = viewChild<ElementRef<HTMLDivElement>>('shellElement');
   private readonly imageElement = viewChild<ElementRef<HTMLImageElement>>('imageElement');
   private annotator: ImageAnnotator<ImageAnnotation, ImageAnnotation> | null = null;
-  private annotatorImageId: string | null = null;
+  private annotatorAssetKey: string | null = null;
   private internalSelectionSync = false;
   private decorationFrame: number | null = null;
   private pendingAnnotationId: string | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private observedShell: HTMLDivElement | null = null;
 
   protected readonly hasImageError = computed(() => this.imageError());
+  private readonly imageAssetKey = computed(() => {
+    const image = this.image();
+    return `${image.id}::${image.src}`;
+  });
+  protected readonly renderSize = computed(() => {
+    const image = this.image();
+    const viewport = this.viewportSize();
+    const zoom = this.zoom();
+    const sourceWidth = image.width;
+    const sourceHeight = image.height;
+
+    if (!sourceWidth || !sourceHeight) {
+      return { width: 0, height: 0 };
+    }
+
+    const availableWidth = Math.max((viewport.width || sourceWidth) - 48, 240);
+    const availableHeight = Math.max((viewport.height || sourceHeight) - 48, 240);
+    const fitScale = Math.min(availableWidth / sourceWidth, availableHeight / sourceHeight, 1);
+    const baseScale = Number.isFinite(fitScale) && fitScale > 0 ? fitScale : 1;
+
+    return {
+      width: Math.max(1, Math.round(sourceWidth * baseScale * zoom)),
+      height: Math.max(1, Math.round(sourceHeight * baseScale * zoom))
+    };
+  });
 
   constructor() {
     effect(() => {
-      this.image().id;
+      this.imageAssetKey();
       this.imageError.set(false);
       this.pendingAnnotationId = null;
       this.destroyAnnotator();
-    });
+    }, { allowSignalWrites: true });
+
+    effect(() => {
+      const shell = this.shellElement()?.nativeElement;
+      if (!shell) {
+        return;
+      }
+
+      this.observeShell(shell);
+    }, { allowSignalWrites: true });
 
     effect(() => {
       const selectedId = this.selectedAnnotationId();
@@ -95,26 +141,30 @@ export class AnnotoriousStageComponent {
       }
 
       this.scheduleAnnotationDecorationSync();
-    });
+    }, { allowSignalWrites: true });
 
     effect(() => {
       const visible = this.overlaysVisible();
       this.annotator?.setVisible(visible);
-    });
+    }, { allowSignalWrites: true });
 
     effect(() => {
       const tool = this.tool();
       if (this.annotator) {
         this.applyToolMode(tool);
       }
-    });
+    }, { allowSignalWrites: true });
 
-    this.destroyRef.onDestroy(() => this.destroyAnnotator());
+    this.destroyRef.onDestroy(() => {
+      this.resizeObserver?.disconnect();
+      this.destroyAnnotator();
+    });
   }
 
   protected handleImageLoad(): void {
     this.imageError.set(false);
-    if (this.annotatorImageId === this.image().id) {
+    this.syncViewportSize();
+    if (this.annotatorAssetKey === this.imageAssetKey()) {
       return;
     }
 
@@ -153,6 +203,32 @@ export class AnnotoriousStageComponent {
     this.annotator.updateAnnotation(updatedAnnotation);
     this.pendingAnnotationId = null;
     this.pendingAnnotationChange.emit(null);
+    this.emitAnnotations();
+    this.emitHistoryState();
+    this.scheduleAnnotationDecorationSync();
+  }
+
+  relabelAnnotation(annotationId: string, label: LabelDefinition): void {
+    if (!this.annotator) {
+      return;
+    }
+
+    const annotation = this.annotator.getAnnotationById(annotationId);
+    if (!annotation) {
+      return;
+    }
+
+    const updatedAnnotation: ImageAnnotation = withReadyStatus({
+      ...(annotation as ImageAnnotation),
+      bodies: [createTagBody(annotationId, label)]
+    });
+
+    this.annotator.updateAnnotation(updatedAnnotation);
+    if (this.pendingAnnotationId === annotationId) {
+      this.pendingAnnotationId = null;
+      this.pendingAnnotationChange.emit(null);
+    }
+
     this.emitAnnotations();
     this.emitHistoryState();
     this.scheduleAnnotationDecorationSync();
@@ -241,7 +317,7 @@ export class AnnotoriousStageComponent {
     annotator.setAnnotations(this.image().annotations, true);
     this.bindLifecycleEvents(annotator);
     this.annotator = annotator;
-    this.annotatorImageId = this.image().id;
+    this.annotatorAssetKey = this.imageAssetKey();
     this.applyToolMode(this.tool());
     annotator.setVisible(this.overlaysVisible());
 
@@ -254,11 +330,27 @@ export class AnnotoriousStageComponent {
   }
 
   private bindLifecycleEvents(annotator: ImageAnnotator<ImageAnnotation, ImageAnnotation>): void {
+    annotator.on('clickAnnotation', this.onClickAnnotation);
     annotator.on('createAnnotation', this.onCreateAnnotation);
     annotator.on('updateAnnotation', this.onUpdateAnnotation);
     annotator.on('deleteAnnotation', this.onDeleteAnnotation);
     annotator.on('selectionChanged', this.onSelectionChanged);
   }
+
+  private readonly onClickAnnotation = (
+    annotation: ImageAnnotation,
+    originalEvent: PointerEvent
+  ): void => {
+    if (this.tool() !== 'edit' || isPendingAnnotation(annotation)) {
+      return;
+    }
+
+    this.relabelRequest.emit({
+      annotationId: annotation.id,
+      clientX: originalEvent.clientX,
+      clientY: originalEvent.clientY
+    });
+  };
 
   private readonly onCreateAnnotation = (annotation: ImageAnnotation): void => {
     if (!this.annotator) {
@@ -398,6 +490,42 @@ export class AnnotoriousStageComponent {
 
     this.annotator?.destroy();
     this.annotator = null;
-    this.annotatorImageId = null;
+    this.annotatorAssetKey = null;
+  }
+
+  private observeShell(shell: HTMLDivElement): void {
+    if (this.observedShell === shell) {
+      return;
+    }
+
+    this.resizeObserver?.disconnect();
+    this.observedShell = shell;
+
+    if (window.ResizeObserver) {
+      this.resizeObserver = new ResizeObserver(() => this.syncViewportSize(shell));
+      this.resizeObserver.observe(shell);
+    }
+
+    this.syncViewportSize(shell);
+  }
+
+  private syncViewportSize(shell = this.shellElement()?.nativeElement): void {
+    if (!shell) {
+      return;
+    }
+
+    const rect = shell.getBoundingClientRect();
+    const nextWidth = Math.round(rect.width);
+    const nextHeight = Math.round(rect.height);
+    const current = untracked(this.viewportSize);
+
+    if (current.width === nextWidth && current.height === nextHeight) {
+      return;
+    }
+
+    this.viewportSize.set({
+      width: nextWidth,
+      height: nextHeight
+    });
   }
 }

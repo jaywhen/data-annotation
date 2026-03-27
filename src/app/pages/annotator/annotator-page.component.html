@@ -41,7 +41,6 @@
             <p class="eyebrow">Dataset</p>
             <h2>待标注图片</h2>
           </div>
-          <span class="metric-pill">{{ images().length }} 张</span>
         </div>
 
         <div class="dataset-list">
@@ -53,11 +52,6 @@
               (click)="selectImage(image.id)"
             >
               <span class="dataset-item__index">{{ index + 1 }}</span>
-              <div class="dataset-item__meta">
-                <strong>{{ image.name }}</strong>
-                <span>{{ image.annotations.length }} 个标注</span>
-              </div>
-              <span class="dataset-item__state" [class.dataset-item__state--filled]="image.annotations.length > 0"></span>
             </button>
           }
         </div>
@@ -99,7 +93,7 @@
             title="多边形工具 (P)"
             (click)="setTool('polygon')"
           >
-            <lucide-icon name="pen-tool" [size]="18"></lucide-icon>
+            <lucide-icon name="pentagon" [size]="18"></lucide-icon>
           </button>
 
           <span class="tool-column__divider"></span>
@@ -137,7 +131,6 @@
           <div class="canvas-panel__topbar">
             <div class="canvas-panel__status">
               <span class="metric-pill">模式 · {{ store.currentTool() }}</span>
-              <span class="metric-pill">引擎 · Annotorious</span>
             </div>
             <p>{{ stageHint() }}</p>
           </div>
@@ -149,10 +142,11 @@
             (click)="handleStageClick($event)"
             (wheel)="handleWheel($event)"
           >
-            <div class="canvas-viewport__content" [style.transform]="transformStyle()">
+            <div class="canvas-viewport__content" [style.transform]="panTransformStyle()">
               @if (currentImage(); as image) {
                 <app-annotorious-stage
                   [image]="image"
+                  [zoom]="store.zoom()"
                   [labels]="labels()"
                   [tool]="store.currentTool()"
                   [overlaysVisible]="store.overlaysVisible()"
@@ -160,6 +154,7 @@
                   (annotationsChange)="onAnnotationsChange($event)"
                   (selectionChange)="onSelectionChange($event)"
                   (pendingAnnotationChange)="onPendingAnnotationChange($event)"
+                  (relabelRequest)="onRelabelRequest($event)"
                   (historyStateChange)="onHistoryStateChange($event)"
                 />
               }
@@ -168,8 +163,8 @@
             @if (labelPicker(); as picker) {
               <div class="label-picker" [style.left.px]="picker.x" [style.top.px]="picker.y">
                 <div class="label-picker__head">
-                  <strong>选择标注物</strong>
-                  <button class="icon-button" type="button" aria-label="关闭" (click)="cancelPendingAnnotation()">
+                  <strong>{{ picker.mode === 'relabel-existing' ? '重新指定标签' : '选择标注物' }}</strong>
+                  <button class="icon-button" type="button" aria-label="关闭" (click)="dismissLabelPicker()">
                     <lucide-icon name="x" [size]="16"></lucide-icon>
                   </button>
                 </div>

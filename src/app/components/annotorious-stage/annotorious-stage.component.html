@@ -1,4 +1,4 @@
-<div class="annotorious-shell">
+<div class="annotorious-shell" #shellElement>
   @if (hasImageError()) {
     <div class="annotorious-shell__fallback">
       <lucide-icon name="image" [size]="26"></lucide-icon>
@@ -6,12 +6,18 @@
       <span>请检查 `src/assets/image` 目录中的资源是否可用。</span>
     </div>
   } @else {
-    <div class="annotorious-frame">
+    <div
+      class="annotorious-frame"
+      [style.width.px]="renderSize().width"
+      [style.height.px]="renderSize().height"
+    >
       <img
         #imageElement
         class="annotorious-image"
         [src]="image().src"
         [alt]="image().name"
+        [style.width.px]="renderSize().width"
+        [style.height.px]="renderSize().height"
         draggable="false"
         (load)="handleImageLoad()"
         (error)="handleImageError()"
