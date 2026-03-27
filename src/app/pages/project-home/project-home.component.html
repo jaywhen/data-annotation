@@ -1,0 +1,142 @@
+<section class="page-shell home-shell">
+  <header class="glass-card hero-card">
+    <div class="hero-card__copy">
+      <p class="eyebrow">Angular 17 Standalone Demo</p>
+      <h1 class="section-title">把项目管理、标签配置和标注工作台串成一个顺手的前端旅程。</h1>
+      <p class="section-text">
+        这个 demo 用 signal 驱动全局状态，用 mock 数据模拟项目、图片集和标注结果。你可以从首页创建项目，马上进入真正可操作的标注页。
+      </p>
+
+      <div class="hero-card__actions">
+        <a class="primary-button" routerLink="/projects/new">
+          <lucide-icon name="plus" [size]="18"></lucide-icon>
+          创建标注项目
+        </a>
+        <button class="ghost-button" type="button" (click)="continueLatestProject()">
+          <lucide-icon name="arrow-right" [size]="18"></lucide-icon>
+          继续最近项目
+        </button>
+      </div>
+    </div>
+
+    <div class="hero-card__stats">
+      <article class="stat-card">
+        <span>项目数</span>
+        <strong>{{ overview().projects }}</strong>
+        <small>集中管理首页表格与标注工作台</small>
+      </article>
+      <article class="stat-card">
+        <span>图片总数</span>
+        <strong>{{ overview().images }}</strong>
+        <small>每个项目固定带 4 张真实图片</small>
+      </article>
+      <article class="stat-card">
+        <span>标注框</span>
+        <strong>{{ overview().annotations }}</strong>
+        <small>矩形框与多边形都走同一条数据流</small>
+      </article>
+      <article class="stat-card stat-card--accent">
+        <span>进行中</span>
+        <strong>{{ overview().active }}</strong>
+        <small>点击任意项目即可继续标注</small>
+      </article>
+    </div>
+  </header>
+
+  <section class="glass-card table-card">
+    <div class="table-card__header">
+      <div>
+        <p class="eyebrow">Project Table</p>
+        <h2>标注项目</h2>
+      </div>
+      <a class="soft-button" routerLink="/projects/new">
+        <lucide-icon name="sparkles" [size]="18"></lucide-icon>
+        新建一个空白项目
+      </a>
+    </div>
+
+    @if (projectRows().length > 0) {
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>项目名称</th>
+              <th>标签定义</th>
+              <th>图片规模</th>
+              <th>标注进度</th>
+              <th>更新时间</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of projectRows(); track row.project.id) {
+              <tr class="table-row" (click)="openProject(row.project.id)">
+                <td>
+                  <div class="project-cell">
+                    <div class="project-cell__icon">
+                      <lucide-icon name="folder-open" [size]="20"></lucide-icon>
+                    </div>
+                    <div>
+                      <strong>{{ row.project.name }}</strong>
+                      <p>{{ row.project.description || '还没有补充项目说明。' }}</p>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <div class="chip-row">
+                    @for (label of row.project.labels.slice(0, 3); track label.id) {
+                      <span class="color-chip">
+                        <span class="color-chip__swatch" [style.background]="label.color"></span>
+                        {{ label.name }}
+                      </span>
+                    }
+                    @if (row.project.labels.length > 3) {
+                      <span class="metric-pill">+{{ row.project.labels.length - 3 }}</span>
+                    }
+                  </div>
+                </td>
+                <td>
+                  <div class="meta-stack">
+                    <strong>{{ row.progress.totalImages }} 张</strong>
+                    <span>{{ row.progress.totalAnnotations }} 个标注</span>
+                  </div>
+                </td>
+                <td>
+                  <div class="progress-cell">
+                    <div class="progress-cell__bar">
+                      <span [style.width.%]="row.progress.percent"></span>
+                    </div>
+                    <div class="progress-cell__meta">
+                      <span>{{ row.progress.annotatedImages }}/{{ row.progress.totalImages }}</span>
+                      <span [class]="row.statusClass">{{ row.statusText }}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>{{ row.updatedAt }}</td>
+                <td>
+                  <button
+                    class="table-row-action"
+                    type="button"
+                    (click)="$event.stopPropagation(); openProject(row.project.id)"
+                  >
+                    打开
+                    <lucide-icon name="arrow-right" [size]="18"></lucide-icon>
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty-state">
+        <div class="empty-state__icon">
+          <lucide-icon name="folder-open" [size]="22"></lucide-icon>
+        </div>
+        <h3>还没有标注项目</h3>
+        <p>先创建一个项目，定义标签，再跳转到右侧工作台体验矩形框与多边形标注。</p>
+        <a class="primary-button" routerLink="/projects/new">立即创建项目</a>
+      </div>
+    }
+  </section>
+</section>

@@ -1,0 +1,255 @@
+@if (project(); as project) {
+  <section class="page-shell annotator-shell">
+    <header class="workspace-header">
+      <div class="workspace-header__copy">
+        <a class="ghost-button" routerLink="/">
+          <lucide-icon name="arrow-left" [size]="18"></lucide-icon>
+          返回项目首页
+        </a>
+        <div>
+          <p class="eyebrow">Annotation Workspace</p>
+          <h1 class="section-title">{{ project.name }}</h1>
+          <p class="section-text">
+            {{ project.description || '使用成熟标注引擎完成矩形与多边形标注，所有状态都会由 signal 驱动同步。' }}
+          </p>
+        </div>
+      </div>
+
+      <div class="workspace-header__meta">
+        <article class="meta-card">
+          <span>项目进度</span>
+          <strong>{{ progress().percent }}%</strong>
+          <small>{{ progress().annotatedImages }}/{{ progress().totalImages }} 张图片已有标注</small>
+        </article>
+        <article class="meta-card">
+          <span>当前图片</span>
+          <strong>{{ currentImageIndex() + 1 }}/{{ images().length }}</strong>
+          <small>{{ currentImage()?.annotations?.length ?? 0 }} 个标注</small>
+        </article>
+        <article class="meta-card">
+          <span>视图缩放</span>
+          <strong>{{ (store.zoom() * 100).toFixed(0) }}%</strong>
+          <small>滚轮或工具栏按钮都可以缩放</small>
+        </article>
+      </div>
+    </header>
+
+    <div class="workspace-grid">
+      <aside class="dataset-panel">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Dataset</p>
+            <h2>待标注图片</h2>
+          </div>
+          <span class="metric-pill">{{ images().length }} 张</span>
+        </div>
+
+        <div class="dataset-list">
+          @for (image of images(); track image.id; let index = $index) {
+            <button
+              class="dataset-item"
+              type="button"
+              [class.dataset-item--active]="image.id === currentImage()?.id"
+              (click)="selectImage(image.id)"
+            >
+              <span class="dataset-item__index">{{ index + 1 }}</span>
+              <div class="dataset-item__meta">
+                <strong>{{ image.name }}</strong>
+                <span>{{ image.annotations.length }} 个标注</span>
+              </div>
+              <span class="dataset-item__state" [class.dataset-item__state--filled]="image.annotations.length > 0"></span>
+            </button>
+          }
+        </div>
+      </aside>
+
+      <section class="workspace-main">
+        <div class="tool-column">
+          <button
+            class="tool-button"
+            type="button"
+            [class.tool-button--active]="store.currentTool() === 'pan'"
+            title="拖拽工具 (V)"
+            (click)="setTool('pan')"
+          >
+            <lucide-icon name="move" [size]="18"></lucide-icon>
+          </button>
+          <button
+            class="tool-button"
+            type="button"
+            [class.tool-button--active]="store.currentTool() === 'edit'"
+            title="编辑工具 (E)"
+            (click)="setTool('edit')"
+          >
+            <lucide-icon name="mouse-pointer-2" [size]="18"></lucide-icon>
+          </button>
+          <button
+            class="tool-button"
+            type="button"
+            [class.tool-button--active]="store.currentTool() === 'rectangle'"
+            title="矩形框工具 (R)"
+            (click)="setTool('rectangle')"
+          >
+            <lucide-icon name="square" [size]="18"></lucide-icon>
+          </button>
+          <button
+            class="tool-button"
+            type="button"
+            [class.tool-button--active]="store.currentTool() === 'polygon'"
+            title="多边形工具 (P)"
+            (click)="setTool('polygon')"
+          >
+            <lucide-icon name="pen-tool" [size]="18"></lucide-icon>
+          </button>
+
+          <span class="tool-column__divider"></span>
+
+          <button class="tool-button" type="button" title="显示或隐藏标注" (click)="toggleOverlays()">
+            <lucide-icon [name]="store.overlaysVisible() ? 'eye' : 'eye-off'" [size]="18"></lucide-icon>
+          </button>
+          <button
+            class="tool-button"
+            type="button"
+            title="删除选中标注"
+            [disabled]="!store.selectedAnnotationId()"
+            (click)="deleteSelectedAnnotation()"
+          >
+            <lucide-icon name="trash-2" [size]="18"></lucide-icon>
+          </button>
+          <button class="tool-button" type="button" title="撤销" [disabled]="!store.canUndo()" (click)="undo()">
+            <lucide-icon name="undo-2" [size]="18"></lucide-icon>
+          </button>
+          <button class="tool-button" type="button" title="重做" [disabled]="!store.canRedo()" (click)="redo()">
+            <lucide-icon name="redo-2" [size]="18"></lucide-icon>
+          </button>
+
+          <span class="tool-column__divider"></span>
+
+          <button class="tool-button" type="button" title="放大" (click)="store.zoomIn()">
+            <lucide-icon name="zoom-in" [size]="18"></lucide-icon>
+          </button>
+          <button class="tool-button" type="button" title="缩小" (click)="store.zoomOut()">
+            <lucide-icon name="zoom-out" [size]="18"></lucide-icon>
+          </button>
+        </div>
+
+        <div class="canvas-panel">
+          <div class="canvas-panel__topbar">
+            <div class="canvas-panel__status">
+              <span class="metric-pill">模式 · {{ store.currentTool() }}</span>
+              <span class="metric-pill">引擎 · Annotorious</span>
+            </div>
+            <p>{{ stageHint() }}</p>
+          </div>
+
+          <div
+            class="canvas-viewport"
+            #stageViewport
+            (pointerdown)="handleStagePointerDown($event)"
+            (click)="handleStageClick($event)"
+            (wheel)="handleWheel($event)"
+          >
+            <div class="canvas-viewport__content" [style.transform]="transformStyle()">
+              @if (currentImage(); as image) {
+                <app-annotorious-stage
+                  [image]="image"
+                  [labels]="labels()"
+                  [tool]="store.currentTool()"
+                  [overlaysVisible]="store.overlaysVisible()"
+                  [selectedAnnotationId]="store.selectedAnnotationId()"
+                  (annotationsChange)="onAnnotationsChange($event)"
+                  (selectionChange)="onSelectionChange($event)"
+                  (pendingAnnotationChange)="onPendingAnnotationChange($event)"
+                  (historyStateChange)="onHistoryStateChange($event)"
+                />
+              }
+            </div>
+
+            @if (labelPicker(); as picker) {
+              <div class="label-picker" [style.left.px]="picker.x" [style.top.px]="picker.y">
+                <div class="label-picker__head">
+                  <strong>选择标注物</strong>
+                  <button class="icon-button" type="button" aria-label="关闭" (click)="cancelPendingAnnotation()">
+                    <lucide-icon name="x" [size]="16"></lucide-icon>
+                  </button>
+                </div>
+                <div class="label-picker__list">
+                  @for (label of labels(); track label.id) {
+                    <button class="label-picker__item" type="button" (click)="confirmLabel(label)">
+                      <span class="color-chip__swatch" [style.background]="label.color"></span>
+                      <span>{{ label.name }}</span>
+                      <lucide-icon name="check" [size]="16"></lucide-icon>
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <aside class="inspector-panel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow">Inspector</p>
+              <h2>标签与图层</h2>
+            </div>
+          </div>
+
+          <div class="legend-section">
+            <div class="legend-section__head">
+              <lucide-icon name="tag" [size]="16"></lucide-icon>
+              <span>标签统计</span>
+            </div>
+            <div class="legend-list">
+              @for (item of labelBreakdown(); track item.label.id) {
+                <div class="legend-item">
+                  <div class="legend-item__label">
+                    <span class="color-chip__swatch" [style.background]="item.label.color"></span>
+                    <span>{{ item.label.name }}</span>
+                  </div>
+                  <strong>{{ item.count }}</strong>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="annotation-section">
+            <div class="legend-section__head">
+              <lucide-icon name="layers-3" [size]="16"></lucide-icon>
+              <span>当前图片标注</span>
+            </div>
+
+            @if (annotationItems().length > 0) {
+              <div class="annotation-list">
+                @for (item of annotationItems(); track item.annotation.id) {
+                  <button
+                    class="annotation-item"
+                    type="button"
+                    [class.annotation-item--active]="store.selectedAnnotationId() === item.annotation.id"
+                    (click)="focusAnnotation(item.annotation.id)"
+                  >
+                    <div class="annotation-item__meta">
+                      <strong>{{ item.index }}. {{ item.label?.name ?? '待确认标注' }}</strong>
+                      <span>{{ item.shape }}</span>
+                    </div>
+                    <span class="annotation-item__chip" [style.background]="item.color"></span>
+                  </button>
+                }
+              </div>
+            } @else {
+              <p class="annotation-empty">当前图片还没有标注。拖一个框出来后会立刻保留在画布上，等待你确认标签。</p>
+            }
+          </div>
+        </aside>
+      </section>
+    </div>
+  </section>
+} @else {
+  <section class="page-shell annotator-empty">
+    <div class="empty-card">
+      <h1 class="section-title">没有找到对应项目</h1>
+      <p class="section-text">这个项目可能已经被清空，或者你还没有创建任何标注项目。</p>
+      <a class="primary-button" routerLink="/">返回项目首页</a>
+    </div>
+  </section>
+}

@@ -1,0 +1,141 @@
+<section class="page-shell create-shell">
+  <header class="create-shell__head">
+    <div>
+      <p class="eyebrow">Create Project</p>
+      <h1 class="section-title">先定义项目和标签，再把它送进标注工作台。</h1>
+      <p class="section-text">
+        这是一个纯前端 demo，所以项目创建后会自动挂上 4 张真实图片。你的表单输入会直接驱动右侧预览，并在下一页继续复用。
+      </p>
+    </div>
+
+    <a class="ghost-button" routerLink="/">
+      <lucide-icon name="arrow-left" [size]="18"></lucide-icon>
+      返回项目首页
+    </a>
+  </header>
+
+  <div class="create-shell__grid">
+    <form class="glass-card form-card" [formGroup]="projectForm" (ngSubmit)="submit()">
+      <div class="form-card__section">
+        <div class="form-card__header">
+          <div>
+            <p class="eyebrow">Project Meta</p>
+            <h2>基本信息</h2>
+          </div>
+          <span class="metric-pill">Real Dataset · 4 张</span>
+        </div>
+
+        <div class="field-group">
+          <label for="project-name">项目名称</label>
+          <input id="project-name" type="text" formControlName="name" placeholder="例如：宠物头像标注集" />
+          @if (projectForm.controls.name.invalid && (projectForm.controls.name.touched || submitted())) {
+            <small class="field-error">项目名称至少 2 个字符，最长 30 个字符。</small>
+          }
+        </div>
+
+        <div class="field-group">
+          <label for="project-description">项目描述</label>
+          <textarea
+            id="project-description"
+            rows="5"
+            formControlName="description"
+            placeholder="补充一下项目目标、标注范围或者团队协作说明"
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="form-card__section">
+        <div class="form-card__header">
+          <div>
+            <p class="eyebrow">Label Builder</p>
+            <h2>标注物列表</h2>
+          </div>
+          <button class="soft-button" type="button" (click)="addLabel()">
+            <lucide-icon name="plus" [size]="18"></lucide-icon>
+            新增标注物
+          </button>
+        </div>
+
+        <div class="label-list" formArrayName="labels">
+          @for (group of labelGroups.controls; track group; let index = $index) {
+            <div class="label-row" [formGroupName]="index">
+              <div class="label-row__color">
+                <label class="field-label" [for]="'label-color-' + index">颜色</label>
+                <input [id]="'label-color-' + index" type="color" formControlName="color" />
+              </div>
+
+              <div class="field-group label-row__name">
+                <label [for]="'label-name-' + index">标注物名称</label>
+                <input
+                  [id]="'label-name-' + index"
+                  type="text"
+                  formControlName="name"
+                  placeholder="例如：猫头 / 耳朵 / 尾巴"
+                />
+              </div>
+
+              <button
+                class="icon-button"
+                type="button"
+                aria-label="删除标注物"
+                [disabled]="labelGroups.length === 1"
+                (click)="removeLabel(index)"
+              >
+                <lucide-icon name="trash-2" [size]="18"></lucide-icon>
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="form-card__footer">
+        <a class="ghost-button" routerLink="/">稍后再建</a>
+        <button class="primary-button" type="submit" [disabled]="projectForm.invalid">
+          创建项目并进入标注页
+        </button>
+      </div>
+    </form>
+
+    <aside class="glass-card preview-card">
+      <p class="eyebrow">Live Preview</p>
+      <h2>{{ previewSummary().name || '未命名项目' }}</h2>
+      <p>{{ previewSummary().description || '项目描述会在这里实时同步显示。' }}</p>
+
+      <div class="preview-card__hero">
+        <div>
+          <span>标签数</span>
+          <strong>{{ previewLabels().length }}</strong>
+        </div>
+        <div>
+          <span>数据集</span>
+          <strong>4 张</strong>
+        </div>
+        <div>
+          <span>工作流</span>
+          <strong>表单 → 标注台</strong>
+        </div>
+      </div>
+
+      <div class="preview-card__section">
+        <h3>标签预览</h3>
+        <div class="chip-row">
+          @for (label of previewLabels(); track label.id) {
+            <span class="color-chip">
+              <span class="color-chip__swatch" [style.background]="label.color"></span>
+              {{ label.name }}
+            </span>
+          }
+        </div>
+      </div>
+
+      <div class="preview-card__section">
+        <h3>接下来会发生什么</h3>
+        <ol>
+          <li>创建完成后自动挂上 4 张真实图片。</li>
+          <li>路由跳转到标注页，并把你定义的标签带过去。</li>
+          <li>在工作台选择矩形框或多边形，松手后会先保留框，再弹出标签小组件。</li>
+        </ol>
+      </div>
+    </aside>
+  </div>
+</section>
